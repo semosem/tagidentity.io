@@ -1,0 +1,65 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class RegisterRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=72)
+    company_name: str | None = Field(default=None, max_length=160)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class RegistrationResponse(BaseModel):
+    email: EmailStr
+    email_confirmation_required: bool = True
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    expires_in: int
+
+
+class UserResponse(BaseModel):
+    id: UUID
+    email: EmailStr
+    full_name: str
+    company_name: str | None
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VerificationSessionRequest(BaseModel):
+    country_code: Literal["NG", "ET"]
+    identity_type: Literal["BVN", "DRIVERS_LICENSE"]
+
+
+class VerificationSessionResponse(BaseModel):
+    provider: Literal["metamap"]
+    client_id: str
+    flow_id: str
+    metadata: dict[str, str]
+    job_id: str
+
+
+class VerificationProviderReferenceRequest(BaseModel):
+    verification_id: str = Field(min_length=1, max_length=120)
+
+
+class VerificationResponse(BaseModel):
+    id: int
+    provider_job_id: str
+    country_code: str
+    identity_type: str
+    status: str
+    result_code: str | None
+    result_text: str | None
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
