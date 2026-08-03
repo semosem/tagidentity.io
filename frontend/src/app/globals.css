@@ -324,3 +324,4 @@ input:focus {
 .confirmation{margin-top:24px}
 @media(max-width:1120px){.auth-form-shell{max-width:580px}.auth-card{min-height:0;display:block}.auth-card h2,.auth-card>p,.auth-card form{min-height:0}}
 @media(max-width:680px){.auth-form-shell{gap:12px}.auth-mode-prompt{justify-content:center;order:2;margin-top:2px}.auth-card{order:1}}
+.app-sidebar>.logout{margin-top:auto}

@@ -339,10 +339,6 @@ export default function Home() {
           <button><span>◎</span>Coverage</button>
           <button><span>⚙</span>Settings</button>
         </nav>
-        <div className="sidebar-status">
-          <span className="status-light" />
-          <div><strong>Systems operational</strong><small>Secure connection active</small></div>
-        </div>
         <button className="logout" onClick={logOut} aria-label="Sign out of tagIdentity"><span>↗</span><div><strong>Sign out</strong><small>End this secure session</small></div></button>
       </aside>
       <section className="console">
