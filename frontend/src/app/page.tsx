@@ -123,6 +123,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoringSession, setRestoringSession] = useState(true);
+  const [activeSection, setActiveSection] = useState<"overview" | "verify" | "coverage" | "history">("overview");
   const t = (key: Parameters<typeof translate>[1], variables: Record<string, string> = {}) =>
     translate(locale, key, variables);
 
@@ -174,6 +175,11 @@ export default function Home() {
   async function refreshVerifications() {
     const history = await api("/api/verifications");
     setVerifications(history);
+  }
+
+  function navigateTo(section: "overview" | "verify" | "coverage" | "history") {
+    setActiveSection(section);
+    document.getElementById(section)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
@@ -392,17 +398,16 @@ export default function Home() {
         <div className="account-switcher">
           <span>{(user.company_name || user.full_name).charAt(0)}</span>
           <div><small>{t("account")}</small><strong>{user.company_name || user.full_name}</strong></div>
-          <b>⌄</b>
         </div>
         <nav aria-label="Application navigation">
-          <button className="active"><span>⌂</span>{t("overview")}</button>
-          <button><span>✓</span>{t("verifications")}</button>
-          <button><span>◎</span>{t("coverage")}</button>
-          <button><span>⚙</span>{t("settings")}</button>
+          <button className={activeSection === "overview" ? "active" : ""} onClick={() => navigateTo("overview")} aria-current={activeSection === "overview" ? "page" : undefined}><span>⌂</span>{t("overview")}</button>
+          <button className={activeSection === "verify" ? "active" : ""} onClick={() => navigateTo("verify")} aria-current={activeSection === "verify" ? "page" : undefined}><span>＋</span>{t("newVerification")}</button>
+          <button className={activeSection === "coverage" ? "active" : ""} onClick={() => navigateTo("coverage")} aria-current={activeSection === "coverage" ? "page" : undefined}><span>◎</span>{t("coverage")}</button>
+          <button className={activeSection === "history" ? "active" : ""} onClick={() => navigateTo("history")} aria-current={activeSection === "history" ? "page" : undefined}><span>✓</span>{t("recentVerifications")}</button>
         </nav>
         <button className="logout" onClick={logOut} aria-label={t("signOut")}><span>↗</span><div><strong>{t("signOut")}</strong><small>{t("logout")}</small></div></button>
       </aside>
-      <section className="console">
+      <section className="console" id="overview">
         <header className="console-header">
           <div>
             <span className="eyebrow blue">{t("identityOperations")}</span>
@@ -418,14 +423,14 @@ export default function Home() {
           <article><div className="metric-icon navy-icon">◇</div><div><span>{t("markets")}</span><strong>2</strong><small>{t("nigeria")} · {t("ethiopia")}</small></div></article>
         </div>
         <div className="content-grid">
-          <section className="verify-card">
+          <section className="verify-card" id="verify">
             <div className="card-heading"><div><span className="eyebrow blue">{t("newVerification")}</span><h2>{t("selectMarket")}</h2><p>{t("operationsSubtitle")}</p></div><span className="secure-badge">● {t("secureCapture")}</span></div>
             <div className="form-section"><span className="section-number">1</span><div><strong>{t("country")}</strong><small>{t("selectMarket")}</small></div></div>
             <div className="country-grid">
               <button className={country === "NG" ? "selected" : ""} onClick={() => { setCountry("NG"); setIdentityType("BVN"); }}><span>NG</span><div><strong>{t("nigeria")}</strong><small>{t("bvn")} · {t("driversLicence")}</small></div><b>✓</b></button>
               <button className={country === "ET" ? "selected" : ""} onClick={() => { setCountry("ET"); setIdentityType("DRIVERS_LICENSE"); }}><span>ET</span><div><strong>{t("ethiopia")}</strong><small>{t("driversLicence")}</small></div><b>✓</b></button>
             </div>
-            <div className="form-section"><span className="section-number">2</span><div><strong>Select check</strong><small>Only supported checks can be selected.</small></div></div>
+            <div className="form-section"><span className="section-number">2</span><div><strong>{t("selectCheck")}</strong><small>{t("supportedChecksOnly")}</small></div></div>
             <div className="doc-grid">
               {availableTypes.map((type) => (
                 <button
@@ -442,15 +447,19 @@ export default function Home() {
             <div className="verification-action"><div><span>{t("consentRequired")}</span><small>{t("captureDescription")}</small></div><button className="primary" disabled={busy} onClick={startVerification}>{busy ? t("starting") : `${t("startVerification")} →`}</button></div>
           </section>
           <section className="side-panel">
-            <div className="readiness-card">
-              <span className="eyebrow blue">{t("verifications")}</span><h3>{t("startVerification")}</h3>
-              <ol><li className="done"><span>1</span><div><strong>Account confirmed</strong><small>Your email boundary is active.</small></div></li><li className={country ? "done" : ""}><span>2</span><div><strong>Market selected</strong><small>{country === "NG" ? "Nigeria" : "Ethiopia"} capability rules apply.</small></div></li><li><span>3</span><div><strong>Consent and capture</strong><small>The customer provides identity evidence securely.</small></div></li><li><span>4</span><div><strong>Outcome recorded</strong><small>Status and provider reference enter the audit trail.</small></div></li></ol>
+            <div className="coverage-card" id="coverage">
+              <span className="eyebrow blue">{t("coverage")}</span><h3>{t("supportedChecks")}</h3>
+              <div className="coverage-list">
+                <article><span>NG</span><div><strong>{t("nigeria")}</strong><p>{t("bvn")}<br />{t("driversLicence")}</p></div></article>
+                <article><span>ET</span><div><strong>{t("ethiopia")}</strong><p>{t("driversLicence")}</p></div></article>
+              </div>
+              <div className="provider-row"><span>{t("provider")}</span><strong>MetaMap</strong></div>
             </div>
-            <div className="privacy-card"><span>⌾</span><div><strong>{t("privacyByDesignShort")}</strong><p>{t("captureDescription")}</p></div></div>
+            <div className="privacy-card"><span>⌾</span><div><strong>{t("dataHandling")}</strong><p>{t("dataHandlingDescription")}</p></div></div>
           </section>
         </div>
-        <section className="history">
-          <div className="history-heading"><div><span className="eyebrow blue">{t("identityOperations")}</span><h2>{t("recentVerifications")}</h2></div><button>{t("viewAll")} →</button></div>
+        <section className="history" id="history">
+          <div className="history-heading"><div><span className="eyebrow blue">{t("identityOperations")}</span><h2>{t("recentVerifications")}</h2></div></div>
           {verifications.length === 0 ? <div className="empty-history"><span>✓</span><div><strong>{t("noActivity")}</strong><p>{t("operationsSubtitle")}</p></div></div> : verifications.map((item) => (
               <article key={item.id}>
                 <b>{item.identity_type === "BVN" ? "BVN" : "DL"}</b>
@@ -458,7 +467,7 @@ export default function Home() {
                   <strong>{item.country_code === "NG" ? t("nigeria") : t("ethiopia")}</strong>
                   <small>{item.provider_job_id}</small>
                 </div>
-                <span className={`status ${item.status}`}>{item.status}</span>
+                <span className={`status ${item.status}`}>{item.status === "approved" ? t("approved") : item.status === "rejected" ? t("verificationFailed") : t("inReview")}</span>
                 <time>{new Date(item.created_at).toLocaleDateString(locale)}</time>
               </article>
             ))}
