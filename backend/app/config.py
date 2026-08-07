@@ -12,6 +12,10 @@ class Settings(BaseSettings):
     supabase_anon_key: SecretStr
     metamap_client_id: str
     metamap_flow_id: str
+    stripe_secret_key: SecretStr | None = None
+    stripe_webhook_secret: SecretStr | None = None
+    stripe_price_starter_20: str | None = None
+    stripe_price_business_100: str | None = None
 
     app_name: str = "tagIdentity API"
 

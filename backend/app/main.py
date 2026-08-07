@@ -1,9 +1,9 @@
 import logging
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from supabase_auth.errors import AuthApiError
@@ -11,10 +11,25 @@ from supabase_auth.errors import AuthApiError
 from .auth import supabase_client, verified_user_id
 from .config import get_settings
 from .database import get_db
-from .models import IdentityVerification, User
+from .billing import (
+    FREE_CREDITS,
+    billing_is_configured,
+    create_checkout_session,
+    credit_balance,
+    ensure_billing_account,
+    packages,
+    release_credit,
+    reserve_credit,
+    verify_stripe_event,
+)
+from .models import BillingEvent, CreditLedger, IdentityVerification, User
 from .provider import MetaMapProvider
 from .schemas import (
     AuthResponse,
+    BillingSummaryResponse,
+    BillingPageResponse,
+    CheckoutRequest,
+    CheckoutResponse,
     LoginRequest,
     RegisterRequest,
     RegistrationResponse,
@@ -114,14 +129,19 @@ def create_verification_session(payload: VerificationSessionRequest, user_id: UU
     if payload.country_code == "ET" and payload.identity_type == "BVN":
         raise HTTPException(status_code=422, detail="BVN is available only in Nigeria")
     job_id = str(uuid4())
+    reserve_credit(db, user_id, job_id)
     provider_user_id = f"tag-{user_id}"
     product = "biometric_kyc" if payload.identity_type == "BVN" else "doc_verification"
-    session = MetaMapProvider().create_session(
-        user_id=provider_user_id,
-        job_id=job_id,
-        country_code=payload.country_code,
-        identity_type=payload.identity_type,
-    )
+    try:
+        session = MetaMapProvider().create_session(
+            user_id=provider_user_id,
+            job_id=job_id,
+            country_code=payload.country_code,
+            identity_type=payload.identity_type,
+        )
+    except Exception:
+        db.rollback()
+        raise
     db.add(IdentityVerification(user_id=user_id, provider_job_id=job_id, provider_user_id=provider_user_id, country_code=payload.country_code, identity_type=payload.identity_type, product=product))
     db.commit()
     return VerificationSessionResponse(**session.__dict__, job_id=job_id)
@@ -161,9 +181,32 @@ def mark_verification_submitted(
     )
     if not verification:
         raise HTTPException(status_code=404, detail="Verification not found")
+    if verification.result_code == "cancelled":
+        raise HTTPException(status_code=409, detail="Cancelled verification cannot be submitted")
     verification.result_code = "inputs_completed"
     verification.result_text = "Capture submitted to MetaMap"
     db.commit()
+
+
+@app.post("/api/verifications/{job_id}/cancelled", status_code=204)
+def cancel_verification(
+    job_id: str,
+    user_id: UUID = Depends(verified_user_id),
+    db: Session = Depends(get_db),
+):
+    verification = db.scalar(
+        select(IdentityVerification).where(
+            IdentityVerification.provider_job_id == job_id,
+            IdentityVerification.user_id == user_id,
+        )
+    )
+    if not verification:
+        raise HTTPException(status_code=404, detail="Verification not found")
+    if verification.result_code != "inputs_completed":
+        verification.result_code = "cancelled"
+        verification.result_text = "Capture cancelled before submission"
+        release_credit(db, user_id, job_id)
+        db.commit()
 
 
 @app.get("/api/verifications", response_model=list[VerificationResponse])
@@ -176,3 +219,105 @@ def list_verifications(user_id: UUID = Depends(verified_user_id), db: Session = 
         )
         .order_by(IdentityVerification.created_at.desc())
     ).all()
+
+
+def build_billing_summary(user_id: UUID, db: Session) -> BillingSummaryResponse:
+    ensure_billing_account(db, user_id)
+    db.commit()
+    purchased = int(db.scalar(select(func.coalesce(func.sum(CreditLedger.amount), 0)).where(
+        CreditLedger.user_id == user_id,
+        CreditLedger.entry_type == "purchase",
+    )) or 0)
+    consumed = abs(int(db.scalar(select(func.coalesce(func.sum(CreditLedger.amount), 0)).where(
+        CreditLedger.user_id == user_id,
+        CreditLedger.entry_type == "verification_reservation",
+    )) or 0))
+    released = int(db.scalar(select(func.coalesce(func.sum(CreditLedger.amount), 0)).where(
+        CreditLedger.user_id == user_id,
+        CreditLedger.entry_type == "verification_release",
+    )) or 0)
+    return BillingSummaryResponse(
+        balance=credit_balance(db, user_id),
+        free_credits=FREE_CREDITS,
+        purchased_credits=purchased,
+        consumed_credits=max(0, consumed - released),
+        billing_configured=billing_is_configured(settings),
+    )
+
+
+@app.get("/api/billing/summary", response_model=BillingSummaryResponse)
+def billing_summary(user_id: UUID = Depends(verified_user_id), db: Session = Depends(get_db)):
+    return build_billing_summary(user_id, db)
+
+
+@app.get("/api/billing/page", response_model=BillingPageResponse)
+def billing_page(user_id: UUID = Depends(verified_user_id), db: Session = Depends(get_db)):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return BillingPageResponse(user=UserResponse.model_validate(user), billing=build_billing_summary(user_id, db))
+
+
+@app.post("/api/billing/checkout", response_model=CheckoutResponse)
+def billing_checkout(
+    payload: CheckoutRequest,
+    user_id: UUID = Depends(verified_user_id),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    account = ensure_billing_account(db, user_id)
+    db.commit()
+    return CheckoutResponse(checkout_url=create_checkout_session(
+        settings,
+        user_id,
+        user.email,
+        payload.package,
+        account.stripe_customer_id,
+    ))
+
+
+@app.post("/api/billing/webhook", status_code=200)
+async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
+    if not settings.stripe_webhook_secret:
+        raise HTTPException(status_code=503, detail="Billing webhook is not configured.")
+    payload = await request.body()
+    event = verify_stripe_event(
+        payload,
+        request.headers.get("Stripe-Signature", ""),
+        settings.stripe_webhook_secret.get_secret_value(),
+    )
+    event_id = event.get("id")
+    event_type = event.get("type")
+    if not isinstance(event_id, str) or not isinstance(event_type, str):
+        raise HTTPException(status_code=400, detail="Invalid Stripe event.")
+    if db.get(BillingEvent, event_id):
+        return {"received": True}
+
+    if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
+        session = event.get("data", {}).get("object", {})
+        metadata = session.get("metadata", {})
+        package_code = metadata.get("package")
+        try:
+            user_id = UUID(metadata.get("user_id", ""))
+            selected = packages(settings)[package_code]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail="Invalid checkout metadata.") from exc
+        if session.get("payment_status") == "paid":
+            account = ensure_billing_account(db, user_id)
+            customer_id = session.get("customer")
+            if isinstance(customer_id, str):
+                account.stripe_customer_id = customer_id
+            purchase_reference = f"stripe:checkout:{session.get('id')}"
+            if not db.scalar(select(CreditLedger.id).where(CreditLedger.reference == purchase_reference)):
+                db.add(CreditLedger(
+                    user_id=user_id,
+                    amount=selected.credits,
+                    entry_type="purchase",
+                    reference=purchase_reference,
+                ))
+
+    db.add(BillingEvent(id=event_id, event_type=event_type))
+    db.commit()
+    return {"received": True}

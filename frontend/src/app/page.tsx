@@ -1,9 +1,9 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useState } from "react";
+import Link from "next/link";
 import { localeNames, locales, Locale, translate } from "./i18n";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { api, ApiRequestError } from "../lib/api";
 
 type User = {
   id: string;
@@ -39,11 +39,6 @@ type MetaMapVerificationInstance = {
   start: () => void;
 };
 
-type ApiValidationIssue = {
-  loc?: Array<string | number>;
-  msg?: string;
-};
-
 declare global {
   interface Window {
     MetamapVerification?: new (options: {
@@ -59,28 +54,6 @@ const identityTypes = [
   { id: "DRIVERS_LICENSE", label: "driversLicence" as const, countries: ["NG", "ET"] },
 ];
 
-function apiErrorMessage(body: unknown): string {
-  if (!body || typeof body !== "object" || !("detail" in body)) {
-    return "Request failed";
-  }
-
-  const detail = (body as { detail?: unknown }).detail;
-  if (typeof detail === "string") return detail;
-  if (!Array.isArray(detail)) return "Request failed";
-
-  const messages = detail
-    .map((issue: ApiValidationIssue) => {
-      if (!issue || typeof issue.msg !== "string") return null;
-      const field = issue.loc?.at(-1);
-      if (typeof field !== "string") return issue.msg;
-      const label = field.replaceAll("_", " ");
-      return `${label.charAt(0).toUpperCase()}${label.slice(1)}: ${issue.msg}`;
-    })
-    .filter((message): message is string => Boolean(message));
-
-  return messages.join(". ") || "Request failed";
-}
-
 function verificationErrorMessage(caught: unknown): string {
   if (caught instanceof Error && caught.message) return caught.message;
   if (typeof caught === "string" && caught.trim()) return caught;
@@ -95,28 +68,12 @@ function verificationErrorMessage(caught: unknown): string {
   return "MetaMap could not start this verification. Check that the flow is published and enabled for this domain.";
 }
 
-async function api(path: string, init: RequestInit = {}) {
-  if (!API_URL) throw new Error("NEXT_PUBLIC_API_URL is required");
-  const accessToken = localStorage.getItem("access_token");
-  const response = await fetch(`${API_URL}${path}`, {
-    ...init,
-    signal: init.signal ?? AbortSignal.timeout(20000),
-    headers: {
-      "Content-Type": "application/json",
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      ...init.headers,
-    },
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(apiErrorMessage(body));
-  return body;
-}
-
 export default function Home() {
   const [locale, setLocale] = useState<Locale>("en");
   const [mode, setMode] = useState<"register" | "login">("register");
   const [user, setUser] = useState<User>();
   const [verifications, setVerifications] = useState<Verification[]>([]);
+  const [creditBalance, setCreditBalance] = useState<number>();
   const [country, setCountry] = useState<"NG" | "ET">("NG");
   const [identityType, setIdentityType] = useState("BVN");
   const [confirmationEmail, setConfirmationEmail] = useState("");
@@ -126,6 +83,18 @@ export default function Home() {
   const [activeSection, setActiveSection] = useState<"overview" | "verify" | "history">("overview");
   const t = (key: Parameters<typeof translate>[1], variables: Record<string, string> = {}) =>
     translate(locale, key, variables);
+
+  useLayoutEffect(() => {
+    if (!localStorage.getItem("access_token")) return;
+    const cachedProfile = sessionStorage.getItem("tagidentity_profile");
+    if (!cachedProfile) return;
+    try {
+      setUser(JSON.parse(cachedProfile));
+      setRestoringSession(false);
+    } catch {
+      sessionStorage.removeItem("tagidentity_profile");
+    }
+  }, []);
 
   useEffect(() => {
     const stored = localStorage.getItem("tagidentity_locale");
@@ -152,10 +121,13 @@ export default function Home() {
     api("/api/me")
       .then((profile) => {
         setUser(profile);
+        sessionStorage.setItem("tagidentity_profile", JSON.stringify(profile));
         void refreshVerifications().catch(() => setVerifications([]));
+        void refreshBilling().catch(() => setCreditBalance(undefined));
       })
       .catch(() => {
         localStorage.removeItem("access_token");
+        sessionStorage.removeItem("tagidentity_profile");
         setUser(undefined);
       })
       .finally(() => setRestoringSession(false));
@@ -163,7 +135,10 @@ export default function Home() {
 
   useEffect(() => {
     if (!user) return;
-    const refresh = () => void refreshVerifications();
+    const refresh = () => {
+      void refreshVerifications();
+      void refreshBilling();
+    };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
@@ -175,6 +150,11 @@ export default function Home() {
   async function refreshVerifications() {
     const history = await api("/api/verifications");
     setVerifications(history);
+  }
+
+  async function refreshBilling() {
+    const summary = await api("/api/billing/summary");
+    setCreditBalance(summary.balance);
   }
 
   function navigateTo(section: "overview" | "verify" | "history") {
@@ -212,12 +192,15 @@ export default function Home() {
           body: JSON.stringify(credentials),
         });
         localStorage.setItem("access_token", session.access_token);
-        const [profile, history] = await Promise.all([
+        const [profile, history, billingSummary] = await Promise.all([
           api("/api/me"),
           api("/api/verifications"),
+          api("/api/billing/summary"),
         ]);
         setUser(profile);
+        sessionStorage.setItem("tagidentity_profile", JSON.stringify(profile));
         setVerifications(history);
+        setCreditBalance(billingSummary.balance);
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t("requestFailed"));
@@ -251,7 +234,9 @@ export default function Home() {
           body: JSON.stringify({ verification_id: detail.verificationId }),
         }).then(refreshVerifications);
       });
+      let submitted = false;
       verification.on("metamap:userFinishedSdk", () => {
+        submitted = true;
         void api(`/api/verifications/${session.job_id}/submitted`, {
           method: "POST",
         })
@@ -259,11 +244,19 @@ export default function Home() {
           .catch((caught) => setError(verificationErrorMessage(caught)));
       });
       verification.on("metamap:exitedSdk", () => {
-        void refreshVerifications();
+        if (submitted) return;
+        void api(`/api/verifications/${session.job_id}/cancelled`, { method: "POST" })
+          .then(() => Promise.all([refreshVerifications(), refreshBilling()]))
+          .catch((caught) => setError(verificationErrorMessage(caught)));
       });
       verification.start();
     } catch (caught) {
-      setError(verificationErrorMessage(caught));
+      if (caught instanceof ApiRequestError && caught.status === 402) {
+        setError(t("noCredits"));
+        window.location.assign("/billing");
+      } else {
+        setError(verificationErrorMessage(caught));
+      }
     } finally {
       setBusy(false);
     }
@@ -271,8 +264,10 @@ export default function Home() {
 
   function logOut() {
     localStorage.removeItem("access_token");
+    sessionStorage.removeItem("tagidentity_profile");
     setUser(undefined);
     setVerifications([]);
+    setCreditBalance(undefined);
     setMode("login");
   }
 
@@ -402,6 +397,7 @@ export default function Home() {
         <nav aria-label="Application navigation">
           <button className={activeSection === "overview" ? "active" : ""} onClick={() => navigateTo("overview")} aria-current={activeSection === "overview" ? "page" : undefined}><span>⌂</span>{t("overview")}</button>
           <button className={activeSection === "verify" ? "active" : ""} onClick={() => navigateTo("verify")} aria-current={activeSection === "verify" ? "page" : undefined}><span>＋</span>{t("newVerification")}</button>
+          <Link href="/billing" prefetch><span>¤</span>{t("billingCredits")}</Link>
           <button className={activeSection === "history" ? "active" : ""} onClick={() => navigateTo("history")} aria-current={activeSection === "history" ? "page" : undefined}><span>✓</span>{t("recentVerifications")}</button>
         </nav>
         <button className="logout" onClick={logOut} aria-label={t("signOut")}><span>↗</span><div><strong>{t("signOut")}</strong><small>{t("logout")}</small></div></button>
@@ -419,7 +415,7 @@ export default function Home() {
           <article><div className="metric-icon blue-icon">✓</div><div><span>{t("totalChecks")}</span><strong>{verifications.filter((item) => item.status === "approved" || item.status === "rejected").length}</strong><small>{t("verifications")}</small></div></article>
           <article><div className="metric-icon green-icon">↗</div><div><span>{t("approved")}</span><strong>{verifications.filter((item) => item.status === "approved").length}</strong><small className="green">{t("approved")}</small></div></article>
           <article><div className="metric-icon amber-icon">◷</div><div><span>{t("inReview")}</span><strong>{verifications.filter((item) => item.status === "pending").length}</strong><small>{t("inReview")}</small></div></article>
-          <article><div className="metric-icon navy-icon">◇</div><div><span>{t("markets")}</span><strong>2</strong><small>{t("nigeria")} · {t("ethiopia")}</small></div></article>
+          <article><div className="metric-icon navy-icon">¤</div><div><span>{t("creditBalance")}</span><strong>{creditBalance ?? "—"}</strong><small>{t("availableCredits")}</small></div></article>
         </div>
         <div className="content-grid">
           <section className="verify-card" id="verify">
@@ -443,7 +439,7 @@ export default function Home() {
               ))}
             </div>
             {error && <div className="error">{error}</div>}
-            <div className="verification-action"><div><span>{t("consentRequired")}</span><small>{t("captureDescription")}</small></div><button className="primary" disabled={busy} onClick={startVerification}>{busy ? t("starting") : `${t("startVerification")} →`}</button></div>
+            <div className={`verification-action ${creditBalance === 0 ? "payment-required" : ""}`}><div><span>{creditBalance === 0 ? t("noCredits") : t("consentRequired")}</span><small>{creditBalance === 0 ? t("paymentWallDescription") : t("captureDescription")}</small></div><button className="primary" disabled={busy || creditBalance === undefined} onClick={creditBalance === 0 ? () => window.location.assign("/billing") : startVerification}>{busy ? t("starting") : creditBalance === 0 ? `${t("buyCredits")} →` : `${t("startVerification")} →`}</button></div>
           </section>
           <section className="side-panel">
             <div className="coverage-card" id="coverage">

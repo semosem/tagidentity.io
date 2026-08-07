@@ -63,3 +63,24 @@ class VerificationResponse(BaseModel):
     result_text: str | None
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
+
+
+class BillingSummaryResponse(BaseModel):
+    balance: int
+    free_credits: int
+    purchased_credits: int
+    consumed_credits: int
+    billing_configured: bool
+
+
+class CheckoutRequest(BaseModel):
+    package: Literal["starter_20", "business_100"]
+
+
+class CheckoutResponse(BaseModel):
+    checkout_url: str
+
+
+class BillingPageResponse(BaseModel):
+    user: UserResponse
+    billing: BillingSummaryResponse
