@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { localeNames, locales, Locale, translate } from "./i18n";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -54,8 +55,8 @@ declare global {
 }
 
 const identityTypes = [
-  { id: "BVN", label: "Bank Verification Number", countries: ["NG"] },
-  { id: "DRIVERS_LICENSE", label: "Driver’s Licence", countries: ["NG", "ET"] },
+  { id: "BVN", label: "bvn" as const, countries: ["NG"] },
+  { id: "DRIVERS_LICENSE", label: "driversLicence" as const, countries: ["NG", "ET"] },
 ];
 
 function apiErrorMessage(body: unknown): string {
@@ -112,6 +113,7 @@ async function api(path: string, init: RequestInit = {}) {
 }
 
 export default function Home() {
+  const [locale, setLocale] = useState<Locale>("en");
   const [mode, setMode] = useState<"register" | "login">("register");
   const [user, setUser] = useState<User>();
   const [verifications, setVerifications] = useState<Verification[]>([]);
@@ -120,16 +122,59 @@ export default function Home() {
   const [confirmationEmail, setConfirmationEmail] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(true);
+  const t = (key: Parameters<typeof translate>[1], variables: Record<string, string> = {}) =>
+    translate(locale, key, variables);
 
   useEffect(() => {
-    if (!localStorage.getItem("access_token")) return;
-    Promise.all([api("/api/me"), api("/api/verifications")])
-      .then(([profile, history]) => {
-        setUser(profile);
-        setVerifications(history);
-      })
-      .catch(() => localStorage.removeItem("access_token"));
+    const stored = localStorage.getItem("tagidentity_locale");
+    const browserLocale = navigator.language.split("-")[0];
+    const nextLocale = locales.includes(stored as Locale)
+      ? (stored as Locale)
+      : locales.includes(browserLocale as Locale)
+        ? (browserLocale as Locale)
+        : "en";
+    setLocale(nextLocale);
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem("tagidentity_locale", locale);
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === "ar" ? "rtl" : "ltr";
+  }, [locale]);
+
+  useEffect(() => {
+    if (!localStorage.getItem("access_token")) {
+      setRestoringSession(false);
+      return;
+    }
+    api("/api/me")
+      .then((profile) => {
+        setUser(profile);
+        void refreshVerifications().catch(() => setVerifications([]));
+      })
+      .catch(() => {
+        localStorage.removeItem("access_token");
+        setUser(undefined);
+      })
+      .finally(() => setRestoringSession(false));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    const refresh = () => void refreshVerifications();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [user]);
+
+  async function refreshVerifications() {
+    const history = await api("/api/verifications");
+    setVerifications(history);
+  }
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,7 +184,7 @@ export default function Home() {
     try {
       const password = String(form.get("password") ?? "");
       if (mode === "register" && password.length < 12) {
-        throw new Error("Password must be at least 12 characters.");
+        throw new Error(t("passwordMinimum"));
       }
       const credentials = {
         email: form.get("email"),
@@ -169,7 +214,7 @@ export default function Home() {
         setVerifications(history);
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Request failed");
+      setError(caught instanceof Error ? caught.message : t("requestFailed"));
     } finally {
       setBusy(false);
     }
@@ -180,7 +225,7 @@ export default function Home() {
     setError("");
     try {
       if (!window.MetamapVerification)
-        throw new Error("Identity capture is still loading");
+        throw new Error(t("captureLoading"));
       const session: Session = await api("/api/verifications/sessions", {
         method: "POST",
         body: JSON.stringify({
@@ -198,10 +243,17 @@ export default function Home() {
         void api(`/api/verifications/${session.job_id}/provider-reference`, {
           method: "POST",
           body: JSON.stringify({ verification_id: detail.verificationId }),
-        }).then(async () => setVerifications(await api("/api/verifications")));
+        }).then(refreshVerifications);
       });
       verification.on("metamap:userFinishedSdk", () => {
-        void api("/api/verifications").then(setVerifications);
+        void api(`/api/verifications/${session.job_id}/submitted`, {
+          method: "POST",
+        })
+          .then(refreshVerifications)
+          .catch((caught) => setError(verificationErrorMessage(caught)));
+      });
+      verification.on("metamap:exitedSdk", () => {
+        void refreshVerifications();
       });
       verification.start();
     } catch (caught) {
@@ -218,6 +270,15 @@ export default function Home() {
     setMode("login");
   }
 
+  if (restoringSession) {
+    return (
+      <main className="session-loading" aria-busy="true" aria-label={t("pleaseWait")}>
+        <Brand />
+        <span className="session-loading-indicator" aria-hidden="true" />
+      </main>
+    );
+  }
+
   if (!user) {
     return (
       <main className="auth-page">
@@ -226,41 +287,41 @@ export default function Home() {
             <Brand />
           </header>
           <div className="auth-story">
-            <span className="eyebrow">IDENTITY INFRASTRUCTURE FOR AFRICA</span>
-            <h1>Built for Africa,<br />trusted everywhere.</h1>
-            <p>
-              Secure identity verification designed around African markets,
-              local documents, and global standards.
-            </p>
+            <span className="eyebrow">{t("identityInfrastructure")}</span>
+            <h1>{t("motto")}</h1>
+            <p>{t("authDescription")}</p>
           </div>
-          <footer><span>Privacy by design</span><span>Encrypted in transit</span><span>Audit ready</span></footer>
+          <footer><span>{t("privacyByDesignShort")}</span><span>{t("encryptedTransit")}</span><span>{t("auditReady")}</span></footer>
         </section>
         <section className="auth-form">
           <div className="auth-form-shell">
-            <div className="auth-mode-prompt">
-              <span>{mode === "register" ? "Already have an account?" : "New to tagIdentity?"}</span>
+            <div className="auth-form-tools">
+              <LocaleSelect locale={locale} onChange={setLocale} />
+              <div className="auth-mode-prompt">
+              <span>{mode === "register" ? t("alreadyHaveAccount") : t("newToTagIdentity")}</span>
               <button onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
-                {mode === "register" ? "Sign in" : "Create account"}
+                {mode === "register" ? t("signIn") : t("createAccount")}
               </button>
+              </div>
             </div>
             <div className="auth-card">
             <div className="mobile-brand"><Brand /></div>
-            <div className="auth-card-topline"><span className="auth-lock">⌾</span><span>Secure account access</span></div>
+            <div className="auth-card-topline"><span className="auth-lock">⌾</span><span>{t("secureAccountAccess")}</span></div>
             <span className="eyebrow blue">
-              {mode === "register" ? "CREATE YOUR ACCOUNT" : "WELCOME BACK"}
+              {mode === "register" ? t("createProfile") : t("welcomeBack")}
             </span>
             <h2>
               {mode === "register"
-                ? "Build trust into every check."
-                : "Good to see you again."}
+                ? t("registerTitle")
+                : t("loginTitle")}
             </h2>
-            <p>{mode === "register" ? "Set up your organisation to start running secure identity checks." : "Sign in to continue to your identity operations console."}</p>
+            <p>{mode === "register" ? t("registerDescription") : t("loginDescription")}</p>
             {confirmationEmail ? (
               <div className="confirmation">
                 <span className="confirmation-icon">✉</span>
-                <div><small>ONE MORE STEP</small><strong>Check your inbox</strong>
-                  <p>We sent a secure confirmation link to <b>{confirmationEmail}</b>.</p>
-                  <button onClick={() => { setConfirmationEmail(""); setMode("login"); }}>Return to sign in →</button>
+                <div><small>{t("oneMoreStep")}</small><strong>{t("confirmEmail")}</strong>
+                  <p>{t("confirmationSent", { email: confirmationEmail })}</p>
+                  <button onClick={() => { setConfirmationEmail(""); setMode("login"); }}>{t("returnToSignIn")} →</button>
                 </div>
               </div>
             ) : (
@@ -269,25 +330,25 @@ export default function Home() {
                   {mode === "register" && (
                     <div className="auth-field-row">
                       <label>
-                        Full name
-                        <input name="full_name" placeholder="Amina Okafor" autoComplete="name" required />
+                        {t("fullName")}
+                        <input name="full_name" placeholder={t("fullNamePlaceholder")} autoComplete="name" required />
                       </label>
                       <label>
-                        Company name
-                        <input name="company_name" placeholder="Your organisation" autoComplete="organization" />
+                        {t("companyName")}
+                        <input name="company_name" placeholder={t("companyPlaceholder")} autoComplete="organization" />
                       </label>
                     </div>
                   )}
                   <label>
-                    Work email
-                    <input name="email" type="email" placeholder="you@company.com" autoComplete="email" required />
+                    {t("workEmail")}
+                    <input name="email" type="email" placeholder={t("emailPlaceholder")} autoComplete="email" required />
                   </label>
                   <label>
-                    <span>Password</span>
+                    <span>{t("password")}</span>
                     <input
                       name="password"
                       type="password"
-                      placeholder={mode === "register" ? "Create a secure password" : "Enter your password"}
+                      placeholder={mode === "register" ? t("newPasswordPlaceholder") : t("currentPasswordPlaceholder")}
                       autoComplete={mode === "register" ? "new-password" : "current-password"}
                       minLength={mode === "register" ? 12 : undefined}
                       aria-describedby={
@@ -297,20 +358,20 @@ export default function Home() {
                     />
                     {mode === "register" && (
                       <small id="password-requirements" className="field-help">
-                        Use at least 12 characters.
+                        {t("passwordMinimum")}
                       </small>
                     )}
                   </label>
                   {error && <div className="error">{error}</div>}
                   <button className="primary" disabled={busy}>
                     {busy
-                      ? "Please wait…"
+                      ? t("pleaseWait")
                       : mode === "register"
-                        ? "Create account"
-                        : "Sign in"}
+                        ? t("createAccount")
+                        : t("signIn")}
                     {!busy && <span aria-hidden="true">→</span>}
                   </button>
-                  <small className="legal">By continuing, you agree to our terms and acknowledge our privacy policy.</small>
+                  <small className="legal">{t("legalNotice")}</small>
                 </form>
               </>
             )}
@@ -330,39 +391,39 @@ export default function Home() {
         <Brand />
         <div className="account-switcher">
           <span>{(user.company_name || user.full_name).charAt(0)}</span>
-          <div><small>ACCOUNT</small><strong>{user.company_name || user.full_name}</strong></div>
+          <div><small>{t("account")}</small><strong>{user.company_name || user.full_name}</strong></div>
           <b>⌄</b>
         </div>
         <nav aria-label="Application navigation">
-          <button className="active"><span>⌂</span>Overview</button>
-          <button><span>✓</span>Verifications</button>
-          <button><span>◎</span>Coverage</button>
-          <button><span>⚙</span>Settings</button>
+          <button className="active"><span>⌂</span>{t("overview")}</button>
+          <button><span>✓</span>{t("verifications")}</button>
+          <button><span>◎</span>{t("coverage")}</button>
+          <button><span>⚙</span>{t("settings")}</button>
         </nav>
-        <button className="logout" onClick={logOut} aria-label="Sign out of tagIdentity"><span>↗</span><div><strong>Sign out</strong><small>End this secure session</small></div></button>
+        <button className="logout" onClick={logOut} aria-label={t("signOut")}><span>↗</span><div><strong>{t("signOut")}</strong><small>{t("logout")}</small></div></button>
       </aside>
       <section className="console">
         <header className="console-header">
           <div>
-            <span className="eyebrow blue">IDENTITY OPERATIONS</span>
-            <h1>Good day, {user.full_name.split(" ")[0]}.</h1>
-            <p>Monitor identity checks and start a consent-based verification.</p>
+            <span className="eyebrow blue">{t("identityOperations")}</span>
+            <h1>{t("welcome", { name: user.full_name.split(" ")[0] })}</h1>
+            <p>{t("operationsSubtitle")}</p>
           </div>
-          <div className="profile"><span>{user.full_name.charAt(0)}</span><div><strong>{user.full_name}</strong><small>{user.email}</small></div></div>
+          <div className="console-tools"><LocaleSelect locale={locale} onChange={setLocale} /><div className="profile"><span>{user.full_name.charAt(0)}</span><div><strong>{user.full_name}</strong><small>{user.email}</small></div></div></div>
         </header>
         <div className="metrics">
-          <article><div className="metric-icon blue-icon">✓</div><div><span>TOTAL CHECKS</span><strong>{verifications.length}</strong><small>All verification requests</small></div></article>
-          <article><div className="metric-icon green-icon">↗</div><div><span>APPROVED</span><strong>{verifications.filter((item) => item.status === "approved").length}</strong><small className="green">Verified identities</small></div></article>
-          <article><div className="metric-icon amber-icon">◷</div><div><span>IN REVIEW</span><strong>{verifications.filter((item) => item.status === "pending").length}</strong><small>Awaiting an outcome</small></div></article>
-          <article><div className="metric-icon navy-icon">◇</div><div><span>MARKETS</span><strong>2</strong><small>Nigeria · Ethiopia</small></div></article>
+          <article><div className="metric-icon blue-icon">✓</div><div><span>{t("totalChecks")}</span><strong>{verifications.filter((item) => item.status === "approved" || item.status === "rejected").length}</strong><small>{t("verifications")}</small></div></article>
+          <article><div className="metric-icon green-icon">↗</div><div><span>{t("approved")}</span><strong>{verifications.filter((item) => item.status === "approved").length}</strong><small className="green">{t("approved")}</small></div></article>
+          <article><div className="metric-icon amber-icon">◷</div><div><span>{t("inReview")}</span><strong>{verifications.filter((item) => item.status === "pending").length}</strong><small>{t("inReview")}</small></div></article>
+          <article><div className="metric-icon navy-icon">◇</div><div><span>{t("markets")}</span><strong>2</strong><small>{t("nigeria")} · {t("ethiopia")}</small></div></article>
         </div>
         <div className="content-grid">
           <section className="verify-card">
-            <div className="card-heading"><div><span className="eyebrow blue">NEW VERIFICATION</span><h2>Start an identity check</h2><p>Choose the person’s market and the identity signal you need.</p></div><span className="secure-badge">● SECURE</span></div>
-            <div className="form-section"><span className="section-number">1</span><div><strong>Select market</strong><small>Available checks change by country.</small></div></div>
+            <div className="card-heading"><div><span className="eyebrow blue">{t("newVerification")}</span><h2>{t("selectMarket")}</h2><p>{t("operationsSubtitle")}</p></div><span className="secure-badge">● {t("secureCapture")}</span></div>
+            <div className="form-section"><span className="section-number">1</span><div><strong>{t("country")}</strong><small>{t("selectMarket")}</small></div></div>
             <div className="country-grid">
-              <button className={country === "NG" ? "selected" : ""} onClick={() => { setCountry("NG"); setIdentityType("BVN"); }}><span>NG</span><div><strong>Nigeria</strong><small>BVN · Driver’s licence</small></div><b>✓</b></button>
-              <button className={country === "ET" ? "selected" : ""} onClick={() => { setCountry("ET"); setIdentityType("DRIVERS_LICENSE"); }}><span>ET</span><div><strong>Ethiopia</strong><small>Document verification</small></div><b>✓</b></button>
+              <button className={country === "NG" ? "selected" : ""} onClick={() => { setCountry("NG"); setIdentityType("BVN"); }}><span>NG</span><div><strong>{t("nigeria")}</strong><small>{t("bvn")} · {t("driversLicence")}</small></div><b>✓</b></button>
+              <button className={country === "ET" ? "selected" : ""} onClick={() => { setCountry("ET"); setIdentityType("DRIVERS_LICENSE"); }}><span>ET</span><div><strong>{t("ethiopia")}</strong><small>{t("driversLicence")}</small></div><b>✓</b></button>
             </div>
             <div className="form-section"><span className="section-number">2</span><div><strong>Select check</strong><small>Only supported checks can be selected.</small></div></div>
             <div className="doc-grid">
@@ -373,32 +434,32 @@ export default function Home() {
                   onClick={() => setIdentityType(type.id)}
                 >
                   <b>{type.id === "BVN" ? "BVN" : "DL"}</b>
-                  <span>{type.label}</span><small>{type.id === "BVN" ? "Government identity lookup" : "Document authenticity check"}</small><i>{identityType === type.id ? "Selected" : "Select"}</i>
+                  <span>{t(type.label)}</span><small>{t("secureCapture")}</small><i>{identityType === type.id ? t("selected") : t("select")}</i>
                 </button>
               ))}
             </div>
             {error && <div className="error">{error}</div>}
-            <div className="verification-action"><div><span>CONSENT REQUIRED</span><small>The customer completes capture directly with the verification service.</small></div><button className="primary" disabled={busy} onClick={startVerification}>{busy ? "Starting…" : "Continue to secure capture →"}</button></div>
+            <div className="verification-action"><div><span>{t("consentRequired")}</span><small>{t("captureDescription")}</small></div><button className="primary" disabled={busy} onClick={startVerification}>{busy ? t("starting") : `${t("startVerification")} →`}</button></div>
           </section>
           <section className="side-panel">
             <div className="readiness-card">
-              <span className="eyebrow blue">VERIFICATION READINESS</span><h3>What happens next</h3>
+              <span className="eyebrow blue">{t("verifications")}</span><h3>{t("startVerification")}</h3>
               <ol><li className="done"><span>1</span><div><strong>Account confirmed</strong><small>Your email boundary is active.</small></div></li><li className={country ? "done" : ""}><span>2</span><div><strong>Market selected</strong><small>{country === "NG" ? "Nigeria" : "Ethiopia"} capability rules apply.</small></div></li><li><span>3</span><div><strong>Consent and capture</strong><small>The customer provides identity evidence securely.</small></div></li><li><span>4</span><div><strong>Outcome recorded</strong><small>Status and provider reference enter the audit trail.</small></div></li></ol>
             </div>
-            <div className="privacy-card"><span>⌾</span><div><strong>Privacy by design</strong><p>Raw identity numbers, document images, and biometric evidence are not stored in the application database.</p></div></div>
+            <div className="privacy-card"><span>⌾</span><div><strong>{t("privacyByDesignShort")}</strong><p>{t("captureDescription")}</p></div></div>
           </section>
         </div>
         <section className="history">
-          <div className="history-heading"><div><span className="eyebrow blue">ACTIVITY</span><h2>Recent verifications</h2></div><button>View all →</button></div>
-          {verifications.length === 0 ? <div className="empty-history"><span>✓</span><div><strong>No verification activity yet</strong><p>Completed and pending checks will appear here with their audit references.</p></div></div> : verifications.map((item) => (
+          <div className="history-heading"><div><span className="eyebrow blue">{t("identityOperations")}</span><h2>{t("recentVerifications")}</h2></div><button>{t("viewAll")} →</button></div>
+          {verifications.length === 0 ? <div className="empty-history"><span>✓</span><div><strong>{t("noActivity")}</strong><p>{t("operationsSubtitle")}</p></div></div> : verifications.map((item) => (
               <article key={item.id}>
                 <b>{item.identity_type === "BVN" ? "BVN" : "DL"}</b>
                 <div>
-                  <strong>{item.country_code === "NG" ? "Nigeria" : "Ethiopia"}</strong>
+                  <strong>{item.country_code === "NG" ? t("nigeria") : t("ethiopia")}</strong>
                   <small>{item.provider_job_id}</small>
                 </div>
                 <span className={`status ${item.status}`}>{item.status}</span>
-                <time>{new Date(item.created_at).toLocaleDateString()}</time>
+                <time>{new Date(item.created_at).toLocaleDateString(locale)}</time>
               </article>
             ))}
         </section>
@@ -414,5 +475,16 @@ function Brand() {
       <b>tagIdentity</b>
       <em>.io</em>
     </a>
+  );
+}
+
+function LocaleSelect({ locale, onChange }: { locale: Locale; onChange: (locale: Locale) => void }) {
+  return (
+    <label className="locale-select">
+      <span className="sr-only">Language</span>
+      <select value={locale} onChange={(event) => onChange(event.target.value as Locale)} aria-label="Language">
+        {locales.map((option) => <option key={option} value={option}>{localeNames[option]}</option>)}
+      </select>
+    </label>
   );
 }
