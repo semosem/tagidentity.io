@@ -147,6 +147,32 @@ def record_provider_reference(
     db.commit()
 
 
+@app.post("/api/verifications/{job_id}/submitted", status_code=204)
+def mark_verification_submitted(
+    job_id: str,
+    user_id: UUID = Depends(verified_user_id),
+    db: Session = Depends(get_db),
+):
+    verification = db.scalar(
+        select(IdentityVerification).where(
+            IdentityVerification.provider_job_id == job_id,
+            IdentityVerification.user_id == user_id,
+        )
+    )
+    if not verification:
+        raise HTTPException(status_code=404, detail="Verification not found")
+    verification.result_code = "inputs_completed"
+    verification.result_text = "Capture submitted to MetaMap"
+    db.commit()
+
+
 @app.get("/api/verifications", response_model=list[VerificationResponse])
 def list_verifications(user_id: UUID = Depends(verified_user_id), db: Session = Depends(get_db)):
-    return db.scalars(select(IdentityVerification).where(IdentityVerification.user_id == user_id).order_by(IdentityVerification.created_at.desc())).all()
+    return db.scalars(
+        select(IdentityVerification)
+        .where(
+            IdentityVerification.user_id == user_id,
+            IdentityVerification.result_code == "inputs_completed",
+        )
+        .order_by(IdentityVerification.created_at.desc())
+    ).all()
