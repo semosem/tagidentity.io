@@ -79,6 +79,7 @@ export default function Home() {
   const [confirmationEmail, setConfirmationEmail] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [verificationStarting, setVerificationStarting] = useState(false);
   const [restoringSession, setRestoringSession] = useState(true);
   const [activeSection, setActiveSection] = useState<"overview" | "verify" | "history">("overview");
   const t = (key: Parameters<typeof translate>[1], variables: Record<string, string> = {}) =>
@@ -210,8 +211,9 @@ export default function Home() {
   }
 
   async function startVerification() {
-    setBusy(true);
+    setVerificationStarting(true);
     setError("");
+    let startTimeout: number | undefined;
     try {
       if (!window.MetamapVerification)
         throw new Error(t("captureLoading"));
@@ -228,6 +230,8 @@ export default function Home() {
         metadata: session.metadata,
       });
       verification.on("metamap:userStartedSdk", ({ detail }) => {
+        if (startTimeout) window.clearTimeout(startTimeout);
+        setVerificationStarting(false);
         if (!detail?.verificationId) return;
         void api(`/api/verifications/${session.job_id}/provider-reference`, {
           method: "POST",
@@ -236,6 +240,8 @@ export default function Home() {
       });
       let submitted = false;
       verification.on("metamap:userFinishedSdk", () => {
+        if (startTimeout) window.clearTimeout(startTimeout);
+        setVerificationStarting(false);
         submitted = true;
         void api(`/api/verifications/${session.job_id}/submitted`, {
           method: "POST",
@@ -244,21 +250,27 @@ export default function Home() {
           .catch((caught) => setError(verificationErrorMessage(caught)));
       });
       verification.on("metamap:exitedSdk", () => {
+        if (startTimeout) window.clearTimeout(startTimeout);
+        setVerificationStarting(false);
         if (submitted) return;
         void api(`/api/verifications/${session.job_id}/cancelled`, { method: "POST" })
           .then(() => Promise.all([refreshVerifications(), refreshBilling()]))
           .catch((caught) => setError(verificationErrorMessage(caught)));
       });
+      startTimeout = window.setTimeout(() => {
+        setVerificationStarting(false);
+        setError(t("captureLoading"));
+      }, 20000);
       verification.start();
     } catch (caught) {
+      if (startTimeout) window.clearTimeout(startTimeout);
+      setVerificationStarting(false);
       if (caught instanceof ApiRequestError && caught.status === 402) {
         setError(t("noCredits"));
         window.location.assign("/billing");
       } else {
         setError(verificationErrorMessage(caught));
       }
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -439,7 +451,7 @@ export default function Home() {
               ))}
             </div>
             {error && <div className="error">{error}</div>}
-            <div className={`verification-action ${creditBalance === 0 ? "payment-required" : ""}`}><div><span>{creditBalance === 0 ? t("noCredits") : t("consentRequired")}</span><small>{creditBalance === 0 ? t("paymentWallDescription") : t("captureDescription")}</small></div><button className="primary" disabled={busy || creditBalance === undefined} onClick={creditBalance === 0 ? () => window.location.assign("/billing") : startVerification}>{busy ? t("starting") : creditBalance === 0 ? `${t("buyCredits")} →` : `${t("startVerification")} →`}</button></div>
+            <div className={`verification-action ${creditBalance === 0 ? "payment-required" : ""}`}><div><span>{creditBalance === 0 ? t("noCredits") : t("consentRequired")}</span><small>{creditBalance === 0 ? t("paymentWallDescription") : t("captureDescription")}</small></div><button className="primary" disabled={verificationStarting || creditBalance === undefined} onClick={creditBalance === 0 ? () => window.location.assign("/billing") : startVerification}>{verificationStarting ? t("starting") : creditBalance === 0 ? `${t("buyCredits")} →` : `${t("startVerification")} →`}</button></div>
           </section>
           <section className="side-panel">
             <div className="coverage-card" id="coverage">
