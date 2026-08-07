@@ -123,7 +123,7 @@ export default function Home() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [restoringSession, setRestoringSession] = useState(true);
-  const [activeSection, setActiveSection] = useState<"overview" | "verify" | "coverage" | "history">("overview");
+  const [activeSection, setActiveSection] = useState<"overview" | "verify" | "history">("overview");
   const t = (key: Parameters<typeof translate>[1], variables: Record<string, string> = {}) =>
     translate(locale, key, variables);
 
@@ -177,7 +177,7 @@ export default function Home() {
     setVerifications(history);
   }
 
-  function navigateTo(section: "overview" | "verify" | "coverage" | "history") {
+  function navigateTo(section: "overview" | "verify" | "history") {
     setActiveSection(section);
     document.getElementById(section)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
@@ -402,7 +402,6 @@ export default function Home() {
         <nav aria-label="Application navigation">
           <button className={activeSection === "overview" ? "active" : ""} onClick={() => navigateTo("overview")} aria-current={activeSection === "overview" ? "page" : undefined}><span>⌂</span>{t("overview")}</button>
           <button className={activeSection === "verify" ? "active" : ""} onClick={() => navigateTo("verify")} aria-current={activeSection === "verify" ? "page" : undefined}><span>＋</span>{t("newVerification")}</button>
-          <button className={activeSection === "coverage" ? "active" : ""} onClick={() => navigateTo("coverage")} aria-current={activeSection === "coverage" ? "page" : undefined}><span>◎</span>{t("coverage")}</button>
           <button className={activeSection === "history" ? "active" : ""} onClick={() => navigateTo("history")} aria-current={activeSection === "history" ? "page" : undefined}><span>✓</span>{t("recentVerifications")}</button>
         </nav>
         <button className="logout" onClick={logOut} aria-label={t("signOut")}><span>↗</span><div><strong>{t("signOut")}</strong><small>{t("logout")}</small></div></button>
