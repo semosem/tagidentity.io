@@ -16,6 +16,7 @@ export default function BillingPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<"success" | "cancelled" | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authChecked, setAuthChecked] = useState(false);
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
 
   useEffect(() => {
@@ -27,6 +28,7 @@ export default function BillingPage() {
       window.location.replace("/");
       return;
     }
+    setAuthChecked(true);
     api("/api/billing/page")
       .then((page) => {
         setUser(page.user);
@@ -67,6 +69,10 @@ export default function BillingPage() {
     localStorage.removeItem("access_token");
     sessionStorage.removeItem("tagidentity_profile");
     window.location.replace("/");
+  }
+
+  if (!authChecked) {
+    return <main className="session-loading" aria-busy="true"><Brand /><span className="session-loading-indicator" /></main>;
   }
 
   return (
