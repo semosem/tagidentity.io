@@ -394,3 +394,35 @@ input:focus {
 .value-skeleton{display:inline-block;min-width:42px;min-height:20px;border-radius:6px;background:linear-gradient(90deg,#dce5ee 25%,#f4f7fa 50%,#dce5ee 75%);background-size:200% 100%;animation:value-loading 1.1s ease-in-out infinite}.credit-balance .value-skeleton{min-height:38px;background:linear-gradient(90deg,#315a73 25%,#5a7b8e 50%,#315a73 75%);background-size:200% 100%}@keyframes value-loading{to{background-position:-200% 0}}
 [dir="rtl"] .app-sidebar nav a{text-align:right}
 @media(max-width:1120px){.app-sidebar nav a{justify-content:center;font-size:0}.app-sidebar nav a>span{font-size:16px}}
+
+/* Readable product UI: keep supporting text comfortably legible at normal zoom. */
+.app-sidebar nav a,.app-sidebar nav button{font-size:15px}
+.app-sidebar nav a>span,.app-sidebar nav button>span{font-size:17px}
+.account-switcher small{font-size:11px}.account-switcher strong{font-size:14px}
+.logout strong{font-size:14px}.logout small{font-size:12px}
+.console-header p{font-size:16px}.metrics span{font-size:11px}.metrics small{font-size:13px}
+.card-heading p,.billing-heading p{font-size:15px}.form-section strong{font-size:15px}.form-section small{font-size:13px}
+.country-grid strong,.doc-grid span{font-size:15px}.country-grid small,.doc-grid small{font-size:13px}
+.verification-action>div span{font-size:11px}.verification-action>div small{font-size:13px}.verification-action .primary{font-size:14px}
+.coverage-list strong{font-size:15px}.coverage-list p,.privacy-card p{font-size:13px}.provider-row{font-size:13px}.provider-row strong{font-size:14px}
+.history article{font-size:14px}.history article div small{font-size:12px}.history .status{font-size:12px}.history time{font-size:13px}
+.kyb-form label{font-size:14px}
+@media(max-width:680px){.app-sidebar nav a,.app-sidebar nav button{font-size:14px}.console-header p{font-size:14px}.metrics span{font-size:10px}.metrics small{font-size:12px}.history article{font-size:13px}}
+
+/* Accessibility type scale for comfortable reading at 100% zoom. */
+body{font-size:16px;line-height:1.55}
+.app-sidebar nav a,.app-sidebar nav button{min-height:54px;padding:14px 16px;font-size:16px;line-height:1.35}
+.app-sidebar nav a>span,.app-sidebar nav button>span{font-size:19px}
+.account-switcher{padding:16px}.account-switcher small{font-size:12px}.account-switcher strong{font-size:16px}
+.logout{min-height:54px;padding:14px 16px}.logout strong{font-size:16px}.logout small{font-size:13px}
+.console h1{font-size:42px;line-height:1.12;letter-spacing:-1.4px}.console-header p{font-size:17px;line-height:1.6}
+.metrics article{padding:22px;min-height:124px}.metrics span{font-size:12px}.metrics strong{font-size:34px}.metrics small{font-size:14px}
+.card-heading h2,.billing-heading h2{font-size:30px;line-height:1.2}.card-heading p,.billing-heading p{font-size:16px;line-height:1.6}
+.form-section strong{font-size:17px}.form-section small{font-size:14px}
+.country-grid button{padding:18px;min-height:94px}.country-grid strong,.doc-grid span{font-size:17px}.country-grid small,.doc-grid small{font-size:14px}
+.doc-grid button{min-height:148px;padding:19px}.doc-grid i{font-size:12px}
+.verification-action{padding:20px}.verification-action>div span{font-size:12px}.verification-action>div small{font-size:14px;line-height:1.55}.verification-action .primary{font-size:16px;min-height:50px}
+.coverage-card h3{font-size:24px}.coverage-list strong{font-size:17px}.coverage-list p,.privacy-card p{font-size:14px;line-height:1.65}.privacy-card strong{font-size:16px}
+.history-heading h2{font-size:25px}.history article{font-size:15px}.history article div small{font-size:13px}.history .status{font-size:13px}.history time{font-size:14px}
+.kyb-form label{font-size:16px}.kyb-form input,.kyb-form select{min-height:50px;padding:14px 16px;font-size:16px}.kyb-form .primary{min-height:52px;font-size:16px}
+@media(max-width:680px){.console h1{font-size:34px}.console-header p{font-size:15px}.metrics article{padding:16px;min-height:108px}.metrics strong{font-size:27px}.card-heading h2,.billing-heading h2{font-size:26px}.country-grid strong,.doc-grid span{font-size:16px}.history article{font-size:14px}}

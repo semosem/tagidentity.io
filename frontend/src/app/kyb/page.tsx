@@ -40,9 +40,10 @@ export default function KybPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
     setError("");
     setSubmitted(false);
-    const form = new FormData(event.currentTarget);
+    const form = new FormData(formElement);
     try {
       const created = await api("/api/kyb/cases", {
         method: "POST",
@@ -57,7 +58,7 @@ export default function KybPage() {
       });
       setCases((current) => [created, ...current]);
       setSubmitted(true);
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to submit KYB case");
     }
@@ -78,11 +79,11 @@ export default function KybPage() {
       </aside>
       <section className="console billing-console">
         <header className="console-header">
-          <div><span className="eyebrow blue">Business verification</span><h1>Verify a Nigerian business.</h1><p>Submit company details for a preliminary registry review.</p></div>
+          <div><span className="eyebrow blue">Business verification</span><h1>Prepare a Nigerian business case.</h1><p>Save company details for a future CAC-connected review.</p></div>
         </header>
         <section className="billing-card">
-          <div className="billing-heading"><div><span className="eyebrow blue">Nigeria · CAC</span><h2>Start a KYB case</h2><p>We will review the details you provide and record the outcome.</p></div></div>
-          {submitted && <div className="billing-notice success">KYB case submitted for review.</div>}
+          <div className="billing-heading"><div><span className="eyebrow blue">Nigeria · CAC</span><h2>Record a KYB case</h2><p>These details are saved to your TagIdentity account. No CAC lookup is performed yet.</p></div></div>
+          {submitted && <div className="billing-notice success">KYB case saved to your account.</div>}
           {error && <div className="error">{error}</div>}
           <form className="kyb-form" onSubmit={submit}>
             <label>Legal business name<input name="legal_name" required maxLength={200} /></label>
@@ -90,12 +91,12 @@ export default function KybPage() {
             <label>Entity type<select name="entity_type" defaultValue="LIMITED_COMPANY"><option value="LIMITED_COMPANY">Limited company</option><option value="BUSINESS_NAME">Business name</option><option value="INCORPORATED_TRUSTEES">Incorporated trustees</option></select></label>
             <label>Authorised representative<input name="representative_name" required maxLength={120} /></label>
             <label>Representative email<input name="representative_email" type="email" required /></label>
-            <button className="primary" type="submit">Submit for review →</button>
+            <button className="primary" type="submit">Save KYB case →</button>
           </form>
         </section>
         <section className="history">
           <div className="history-heading"><div><span className="eyebrow blue">Case history</span><h2>Your KYB cases</h2></div></div>
-          {loading ? <div className="empty-history"><strong>Loading cases…</strong></div> : cases.length === 0 ? <div className="empty-history"><strong>No KYB cases yet.</strong></div> : cases.map((item) => <article key={item.id}><b>NG</b><div><strong>{item.legal_name}</strong><small>{item.registration_number} · {item.entity_type.replaceAll("_", " ")}</small></div><span className={`status ${item.status}`}>{item.status.replaceAll("_", " ")}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></article>)}
+          {loading ? <div className="empty-history"><strong>Loading cases…</strong></div> : cases.length === 0 ? <div className="empty-history"><strong>No KYB cases yet.</strong></div> : cases.map((item) => <article key={item.id}><b>NG</b><div><strong>{item.legal_name}</strong><small>{item.registration_number} · {item.entity_type.replaceAll("_", " ")}</small></div><span className={`status ${item.status}`}>{item.status === "submitted" ? "Recorded" : item.status.replaceAll("_", " ")}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></article>)}
         </section>
       </section>
     </main>
