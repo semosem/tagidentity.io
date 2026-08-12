@@ -86,9 +86,17 @@ export default function Home() {
     translate(locale, key, variables);
 
   useLayoutEffect(() => {
-    if (!localStorage.getItem("access_token")) return;
+    if (!localStorage.getItem("access_token")) {
+      setRestoringSession(false);
+      return;
+    }
     const cachedProfile = sessionStorage.getItem("tagidentity_profile");
-    if (!cachedProfile) return;
+    if (!cachedProfile) {
+      // Do not block access to sign-in while an old or invalid token is checked.
+      // A valid token can still promote the user to the dashboard below.
+      setRestoringSession(false);
+      return;
+    }
     try {
       setUser(JSON.parse(cachedProfile));
       setRestoringSession(false);
@@ -115,18 +123,21 @@ export default function Home() {
   }, [locale]);
 
   useEffect(() => {
-    if (!localStorage.getItem("access_token")) {
+    const restoringToken = localStorage.getItem("access_token");
+    if (!restoringToken) {
       setRestoringSession(false);
       return;
     }
     api("/api/me")
       .then((profile) => {
+        if (localStorage.getItem("access_token") !== restoringToken) return;
         setUser(profile);
         sessionStorage.setItem("tagidentity_profile", JSON.stringify(profile));
         void refreshVerifications().catch(() => setVerifications([]));
         void refreshBilling().catch(() => setCreditBalance(undefined));
       })
       .catch(() => {
+        if (localStorage.getItem("access_token") !== restoringToken) return;
         localStorage.removeItem("access_token");
         sessionStorage.removeItem("tagidentity_profile");
         setUser(undefined);
@@ -148,6 +159,18 @@ export default function Home() {
     };
   }, [user]);
 
+  useEffect(() => {
+    const syncSection = () => {
+      const hash = window.location.hash.replace("#", "");
+      if (hash === "verify" || hash === "history" || hash === "overview") {
+        setActiveSection(hash);
+      }
+    };
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    return () => window.removeEventListener("hashchange", syncSection);
+  }, []);
+
   async function refreshVerifications() {
     const history = await api("/api/verifications");
     setVerifications(history);
@@ -156,11 +179,6 @@ export default function Home() {
   async function refreshBilling() {
     const summary = await api("/api/billing/summary");
     setCreditBalance(summary.balance);
-  }
-
-  function navigateTo(section: "overview" | "verify" | "history") {
-    setActiveSection(section);
-    document.getElementById(section)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
@@ -407,10 +425,11 @@ export default function Home() {
           <div><small>{t("account")}</small><strong>{user.company_name || user.full_name}</strong></div>
         </div>
         <nav aria-label="Application navigation">
-          <button className={activeSection === "overview" ? "active" : ""} onClick={() => navigateTo("overview")} aria-current={activeSection === "overview" ? "page" : undefined}><span>⌂</span>{t("overview")}</button>
-          <button className={activeSection === "verify" ? "active" : ""} onClick={() => navigateTo("verify")} aria-current={activeSection === "verify" ? "page" : undefined}><span>＋</span>{t("newVerification")}</button>
+          <Link className={activeSection === "overview" ? "active" : ""} href="/#overview" aria-current={activeSection === "overview" ? "page" : undefined}><span>⌂</span>{t("overview")}</Link>
+          <Link className={activeSection === "verify" ? "active" : ""} href="/#verify" aria-current={activeSection === "verify" ? "page" : undefined}><span>＋</span>{t("newVerification")}</Link>
+          <Link href="/kyb"><span>▦</span>Business verification</Link>
           <Link href="/billing" prefetch><span>¤</span>{t("billingCredits")}</Link>
-          <button className={activeSection === "history" ? "active" : ""} onClick={() => navigateTo("history")} aria-current={activeSection === "history" ? "page" : undefined}><span>✓</span>{t("recentVerifications")}</button>
+          <Link className={activeSection === "history" ? "active" : ""} href="/#history" aria-current={activeSection === "history" ? "page" : undefined}><span>✓</span>{t("recentVerifications")}</Link>
         </nav>
         <button className="logout" onClick={logOut} aria-label={t("signOut")}><span>↗</span><div><strong>{t("signOut")}</strong><small>{t("logout")}</small></div></button>
       </aside>

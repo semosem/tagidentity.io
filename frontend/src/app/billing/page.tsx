@@ -86,6 +86,7 @@ export default function BillingPage() {
         <nav aria-label="Application navigation">
           <Link href="/#overview"><span>⌂</span>{t("overview")}</Link>
           <Link href="/#verify"><span>＋</span>{t("newVerification")}</Link>
+          <Link href="/kyb"><span>▦</span>Business verification</Link>
           <Link className="active" href="/billing" aria-current="page"><span>¤</span>{t("billingCredits")}</Link>
           <Link href="/#history"><span>✓</span>{t("recentVerifications")}</Link>
         </nav>
