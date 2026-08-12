@@ -22,7 +22,7 @@ from .billing import (
     reserve_credit,
     verify_stripe_event,
 )
-from .models import BillingEvent, CreditLedger, IdentityVerification, User
+from .models import BillingEvent, CreditLedger, IdentityVerification, KybCase, User
 from .provider import MetaMapProvider
 from .schemas import (
     AuthResponse,
@@ -38,6 +38,8 @@ from .schemas import (
     VerificationProviderReferenceRequest,
     VerificationSessionRequest,
     VerificationSessionResponse,
+    KybCreateRequest,
+    KybResponse,
 )
 
 settings = get_settings()
@@ -122,6 +124,35 @@ def me(user_id: UUID = Depends(verified_user_id), db: Session = Depends(get_db))
     if not profile:
         raise HTTPException(status_code=404, detail="Profile not found")
     return profile
+
+
+@app.post("/api/kyb/cases", response_model=KybResponse, status_code=201)
+def create_kyb_case(
+    payload: KybCreateRequest,
+    user_id: UUID = Depends(verified_user_id),
+    db: Session = Depends(get_db),
+):
+    case = KybCase(
+        id=uuid4(),
+        user_id=user_id,
+        country_code=payload.country_code,
+        legal_name=payload.legal_name.strip(),
+        registration_number=payload.registration_number.strip().upper(),
+        entity_type=payload.entity_type,
+        representative_name=payload.representative_name.strip(),
+        representative_email=str(payload.representative_email).lower(),
+        status="submitted",
+        registry_source="manual_review",
+    )
+    db.add(case)
+    db.commit()
+    db.refresh(case)
+    return case
+
+
+@app.get("/api/kyb/cases", response_model=list[KybResponse])
+def list_kyb_cases(user_id: UUID = Depends(verified_user_id), db: Session = Depends(get_db)):
+    return list(db.scalars(select(KybCase).where(KybCase.user_id == user_id).order_by(KybCase.created_at.desc())))
 
 
 @app.post("/api/verifications/sessions", response_model=VerificationSessionResponse, status_code=201)
