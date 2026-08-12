@@ -20,6 +20,7 @@ class User(Base):
     company_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     verifications: Mapped[list["IdentityVerification"]] = relationship(back_populates="user")
+    kyb_cases: Mapped[list["KybCase"]] = relationship(back_populates="user")
 
 
 class IdentityVerification(Base):
@@ -39,6 +40,24 @@ class IdentityVerification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     user: Mapped[User] = relationship(back_populates="verifications")
+
+
+class KybCase(Base):
+    __tablename__ = "kyb_cases"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    country_code: Mapped[str] = mapped_column(String(2), default="NG")
+    legal_name: Mapped[str] = mapped_column(String(200))
+    registration_number: Mapped[str] = mapped_column(String(80), index=True)
+    entity_type: Mapped[str] = mapped_column(String(40))
+    representative_name: Mapped[str] = mapped_column(String(120))
+    representative_email: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(24), default="submitted", index=True)
+    registry_source: Mapped[str] = mapped_column(String(40), default="manual_review")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    user: Mapped[User] = relationship(back_populates="kyb_cases")
 
 
 class BillingAccount(Base):

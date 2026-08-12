@@ -84,3 +84,26 @@ class CheckoutResponse(BaseModel):
 class BillingPageResponse(BaseModel):
     user: UserResponse
     billing: BillingSummaryResponse
+
+
+class KybCreateRequest(BaseModel):
+    country_code: Literal["NG"] = "NG"
+    legal_name: str = Field(min_length=2, max_length=200)
+    registration_number: str = Field(min_length=2, max_length=80)
+    entity_type: Literal["LIMITED_COMPANY", "BUSINESS_NAME", "INCORPORATED_TRUSTEES"]
+    representative_name: str = Field(min_length=2, max_length=120)
+    representative_email: EmailStr
+
+
+class KybResponse(BaseModel):
+    id: UUID
+    country_code: str
+    legal_name: str
+    registration_number: str
+    entity_type: str
+    representative_name: str
+    representative_email: EmailStr
+    status: str
+    registry_source: str
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
