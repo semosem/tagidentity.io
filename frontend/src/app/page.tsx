@@ -313,6 +313,7 @@ export default function Home() {
   if (!user) {
     return (
       <main className="auth-page">
+        <h1>HEllo</h1>
         <section className="auth-brand">
           <header className="auth-brand-header">
             <Brand />
